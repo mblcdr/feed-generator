@@ -173,6 +173,35 @@ test('stars persist, survive refreshes and are validated', async () => {
   assert.equal((await call('POST', `/api/feeds/${feedId}/star`, { itemId: target.id })).status, 400);
 });
 
+test('hiding an item keeps it out of sight, survives refreshes and is validated', async () => {
+  await call('PUT', '/api/settings/wanted', { phrases: ['kite low'] });
+  const target = (await call('GET', '/api/wanted')).json.items[0];
+  assert.match(target.title, /^Kite Low 12$/);
+
+  assert.equal((await call('POST', `/api/feeds/${feedId}/hide`, { itemId: target.id, hidden: true })).status, 200);
+  let w = (await call('GET', '/api/wanted')).json;
+  assert.equal(w.items.length, 0, 'a hidden item leaves the wanted list');
+  let list = (await call('GET', '/api/feeds')).json;
+  assert.equal(list.wanted.count, 0);
+  assert.equal(list.feeds[0].hiddenCount, 1, 'hidden items count as hidden in the feed');
+  assert.equal((await call('GET', `/api/feeds/${feedId}`)).json.feed.items.find((i) => i.id === target.id).hidden, true);
+
+  const refreshed = (await call('POST', `/api/feeds/${feedId}/refresh`)).json.feed;
+  assert.equal(refreshed.items.find((i) => i.id === target.id).hidden, true, 'hidden survives a refresh');
+
+  assert.equal((await call('POST', `/api/feeds/${feedId}/hide`, { itemId: target.id, hidden: false })).status, 200);
+  w = (await call('GET', '/api/wanted')).json;
+  assert.equal(w.items.length, 1, 'unhiding brings the item back');
+  list = (await call('GET', '/api/feeds')).json;
+  assert.equal(list.feeds[0].hiddenCount, 0);
+
+  assert.equal((await call('POST', `/api/feeds/${feedId}/hide`, { itemId: 'u:missing', hidden: true })).status, 404);
+  assert.equal((await call('POST', `/api/feeds/${feedId}/hide`, { itemId: target.id })).status, 400);
+  assert.equal((await call('POST', '/api/feeds/0123456789abcdef/hide', { itemId: target.id, hidden: true })).status, 404);
+
+  await call('PUT', '/api/settings/wanted', { phrases: [] });
+});
+
 test('ignore rules (global + per feed, phrase or regex) hide items everywhere', async () => {
   assert.equal((await call('PUT', '/api/settings/ignored', { phrases: ['/(/'] })).status, 400);
   assert.equal((await call('PUT', `/api/feeds/${feedId}/ignored`, { phrases: ['/x/qq'] })).status, 400);

@@ -44,13 +44,14 @@ All routes use JSON. Errors are `{ "error": "message" }` with an HTTP status.
 | Route | Description |
 |---|---|
 | `GET /api/status` | `{ browser: boolean }` – whether a Chrome was found |
-| `GET /api/feeds` | `{ feeds: [summary], wanted: { phrases, count }, ignored: { phrases } }`; summary (no items): `id,name,url,host,expectedCount,pagingUrl,wanted,ignored,maxItems,autoRefresh,starredCount,createdAt,updatedAt,itemCount,hiddenCount,newCount,lastFetch`; `wanted.count` = size of the global Wanted feed; counts exclude ignored items (except `itemCount`) |
+| `GET /api/feeds` | `{ feeds: [summary], wanted: { phrases, count }, ignored: { phrases } }`; summary (no items): `id,name,url,host,expectedCount,pagingUrl,wanted,ignored,maxItems,autoRefresh,starredCount,createdAt,updatedAt,itemCount,hiddenCount,newCount,lastFetch`; `wanted.count` = size of the global Wanted feed; counts exclude ignored and hidden items (except `itemCount`) |
 | `GET /api/wanted` | `{ phrases, items }` – global Wanted feed: matching items of all feeds, each extended with `matchedBy, feedId, feedName, feedUrl, isNew`; newest first |
 | `PUT /api/settings/wanted` | `{phrases:[…]}` → `{phrases}` (trimmed, de-duplicated case-insensitively, ≤ 80 chars each, ≤ 100) |
 | `PUT /api/feeds/:id/wanted` | `{phrases:[…]}` → `{phrases}` – the feed's own wanted phrases |
 | `PUT /api/settings/ignored`, `PUT /api/feeds/:id/ignored` | `{phrases:[…]}` → `{phrases}` – ignore rules (phrase or `/regex/flags`, ≤ 200 chars, validated) |
 | `PUT /api/feeds/:id/settings` | `{ maxItems?: number\|null, minDiscount?: number\|null, deliveryFilter?: object\|null, autoRefresh?: { enabled, interval } }` → `{feed}`; validates and applies (trims immediately) |
 | `POST /api/feeds/:id/star` | `{itemId, starred: boolean}` – set/clear the star of an item |
+| `POST /api/feeds/:id/hide` | `{itemId, hidden: boolean}` – hide/unhide one specific item (the ✕ on wanted items); stored on the item, not synced |
 | `GET /api/feeds/:id` | full feed including `items` |
 | `POST /api/analyze` | `{url, expectedCount?, pagingUrl?, sessionId?, exampleHtml?}` → candidates (plus `paging: {secondUrl, page3, page4}` when paging is set), or `{example}` when `exampleHtml` is given. An unusable `pagingUrl` is rejected with 400 before the page is loaded |
 | `POST /api/feeds` | `{sessionId, candidateId, name, url, expectedCount?, pagingUrl?}` → `201 {feed}` (page 1 only; the client then starts the backfill refresh) |
@@ -86,7 +87,8 @@ All routes use JSON. Errors are `{ "error": "message" }` with an HTTP status.
     "id": "u:<normalized url> | h:<hash of title+image>", "title": "…", "url": "…", "image": "…",
     "price": "€ 12,95", "oldPrice": null, "delivery": "Free delivery tomorrow", "details": ["Brand: X"],
     "firstSeen": "ISO", "lastSeen": "ISO", "seq": 2, "pos": 0,        // sorted by seq desc, pos asc; seq 0 = paged-in history
-    "starred": true                                                   // only present when starred
+    "starred": true,                                                  // only present when starred
+    "hidden": true                                                    // only present when hidden by the user (✕ on wanted items)
   }]
 }
 ```
@@ -97,7 +99,7 @@ doesn't mark everything as new.
 ## Sync (`lib/sync.js`)
 
 Pull-and-push in one request, no central server, no extra dependencies. Every `exchange` sends our configuration, the peer merges it and answers with its merged configuration, which we merge too, so both sides
-converge after one round trip. Sync runs ~1.5 s after any configuration edit (`server.js` calls `sync.schedulePush()` after non-GET API calls except analyze/refresh/star), every `SYNC_INTERVAL_MS`, and from
+converge after one round trip. Sync runs ~1.5 s after any configuration edit (`server.js` calls `sync.schedulePush()` after non-GET API calls except analyze/refresh/star/hide), every `SYNC_INTERVAL_MS`, and from
 **Sync now**. A merge that changed something is passed on to our other peers, so A – B – C chains converge; a merge that changes nothing ends the chatter.
 Merging is **last write wins** with timestamps (ms of the editing instance's clock, so keep clocks roughly right), at a granularity of: feed groups `details | pattern | wanted | ignored | settings` (`sync.GROUPS`,
 stamps in `feed.sync`), and the two global lists (`settings.sync`). Deleting a feed writes a tombstone in `settings.deletedFeeds` (kept forever, tiny) that wins over any feed with that id. Untrusted input is validated per

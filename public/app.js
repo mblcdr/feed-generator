@@ -35,6 +35,7 @@
     image: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="1.8"/><path d="m21 16-5-5-8 8"/></svg>',
     star: '<svg viewBox="0 0 24 24" width="20" height="20" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round"><path d="M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1 5.9L12 16.9 6.8 19.7l1-5.9L3.5 9.7l5.9-.8z"/></svg>',
     want: '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M6 3.5h12v17L12 16.5l-6 4z"/><path d="M12 7.5v5M9.5 10h5"/></svg>',
+    x: '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>',
     box: '<svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8 12 3 3 8v8l9 5 9-5zM3 8l9 5 9-5M12 13v8"/></svg>',
   };
   const icon = (name) => h('span', { html: ICON[name], style: 'display:inline-flex' });
@@ -257,6 +258,15 @@
     if (state.wantedData) for (const w of state.wantedData.items) if (w.feedId === feedId && w.id === it.id) w.starred = value;
   }
 
+  /** Same as setStarLocal, for the per-item hidden flag (set by the ✕ button on wanted items). */
+  function setHiddenLocal(feedId, it, value) {
+    it.hidden = value;
+    const feed = state.cache.get(feedId);
+    const orig = feed && feed.items.find((i) => i.id === it.id);
+    if (orig) orig.hidden = value;
+    if (state.wantedData) for (const w of state.wantedData.items) if (w.feedId === feedId && w.id === it.id) w.hidden = value;
+  }
+
   function starButton(it, feedId) {
     const btn = h('button', { class: 'star-btn', type: 'button', html: ICON.star });
     const paint = () => {
@@ -288,7 +298,32 @@
     return btn;
   }
 
-  /** ctx: { feedId, ref (feed-like object for the image referer), isNew, showFeed } */
+  /** The ✕ button on wanted items: hides just this item, for good (it stays hidden while the item exists). */
+  function hideButton(it, ctx) {
+    const btn = h('button', { class: 'hide-btn', type: 'button', title: 'Hide this item', 'aria-label': 'Hide this item', html: ICON.x });
+    btn.addEventListener('click', async (e) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setHiddenLocal(ctx.feedId, it, true);
+      const sum = state.feeds.find((f) => f.id === ctx.feedId);
+      if (sum) sum.hiddenCount = (sum.hiddenCount || 0) + 1;
+      state.globalWanted.count = state.wantedData ? state.wantedData.items.filter((i) => !i.hidden).length : Math.max(0, state.globalWanted.count - 1);
+      try {
+        await api('POST', `/api/feeds/${ctx.feedId}/hide`, { itemId: it.id, hidden: true });
+        toast('Item hidden');
+        renderSidebar();
+        if (feedView && (feedView.id === WANTED || feedView.id === ctx.feedId)) updateFeedView();
+      } catch (err) {
+        setHiddenLocal(ctx.feedId, it, false);
+        if (sum) sum.hiddenCount = Math.max(0, (sum.hiddenCount || 0) - 1);
+        state.globalWanted.count = state.wantedData ? state.wantedData.items.filter((i) => !i.hidden).length : state.globalWanted.count + 1;
+        toast(`Couldn't hide the item: ${err.message}`, 'error');
+      }
+    });
+    return btn;
+  }
+
+  /** ctx: { feedId, ref (feed-like object for the image referer), isNew, showFeed, canHide } */
   function itemCard(it, ctx) {
     const linked = isHttp(it.url);
     const main = h(
@@ -313,7 +348,15 @@
       e.stopPropagation();
       openWantDialog(it, ctx);
     });
-    return h('div', { class: 'item' + (it.starred ? ' starred' : '') }, main, ctx.isNew && h('span', { class: 'pill badge-new' }, 'New'), want, starButton(it, ctx.feedId));
+    return h(
+      'div',
+      { class: 'item' + (it.starred ? ' starred' : '') + (ctx.canHide ? ' has-hide' : '') },
+      main,
+      ctx.isNew && h('span', { class: 'pill badge-new' }, 'New'),
+      want,
+      ctx.canHide && hideButton(it, ctx),
+      starButton(it, ctx.feedId)
+    );
   }
 
   // ------------------------------------------------------------------ feed screen (also used for the global Wanted feed)
@@ -439,7 +482,7 @@
   }
 
   function starredCount(view) {
-    if (view.id === WANTED) return state.wantedData ? state.wantedData.items.filter((i) => i.starred).length : 0;
+    if (view.id === WANTED) return state.wantedData ? state.wantedData.items.filter((i) => i.starred && !i.hidden).length : 0;
     const feed = state.cache.get(view.id);
     return feed ? visibleItemsOf(feed).filter((i) => i.starred).length : 0;
   }
@@ -447,13 +490,13 @@
   /** Compiled ignore rules for a feed: the global ones plus its own. */
   const ignoreRulesFor = (feed) => Fuzzy.compileRules([...state.globalIgnored, ...((feed && feed.ignored) || [])]);
 
-  /** Hidden by an ignore rule, the feed's minimum discount or its delivery filter (same rule as the server's). */
+  /** Hidden by the user, by an ignore rule, by the feed's minimum discount or by its delivery filter (same rule as the server's). */
   const isHidden = (it, rules, feed) =>
-    (rules.length > 0 && Fuzzy.matchesRules(it, rules)) || Discount.belowDiscount(it, feed.minDiscount) || Delivery.belowDelivery(it, feed.deliveryFilter);
+    !!it.hidden || (rules.length > 0 && Fuzzy.matchesRules(it, rules)) || Discount.belowDiscount(it, feed.minDiscount) || Delivery.belowDelivery(it, feed.deliveryFilter);
 
   function visibleItemsOf(feed) {
     const rules = ignoreRulesFor(feed);
-    return rules.length || feed.minDiscount || feed.deliveryFilter ? feed.items.filter((i) => !isHidden(i, rules, feed)) : feed.items;
+    return feed.items.filter((i) => !isHidden(i, rules, feed));
   }
 
   function paintStarFilter() {
@@ -471,7 +514,7 @@
     const { id, refs } = feedView;
     if (id === WANTED) {
       refs.title.textContent = 'Wanted';
-      const n = state.wantedData ? state.wantedData.items.length : state.globalWanted.count;
+      const n = state.wantedData ? state.wantedData.items.filter((i) => !i.hidden).length : state.globalWanted.count;
       refs.sub.replaceChildren(h('span', {}, `${plural(n, 'matching item')} across all feeds`));
       refs.status.replaceChildren();
       paintStarFilter();
@@ -513,10 +556,10 @@
 
     if (view.id === WANTED) {
       if (!state.wantedData) return null;
-      const all = state.wantedData.items;
+      const all = state.wantedData.items.filter((i) => !i.hidden);
       const rows = all
         .filter(pass)
-        .map((it) => ({ it, ctx: { feedId: it.feedId, ref: { finalUrl: it.feedUrl }, isNew: it.isNew, showFeed: true } }));
+        .map((it) => ({ it, ctx: { feedId: it.feedId, ref: { finalUrl: it.feedUrl }, isNew: it.isNew, showFeed: true, canHide: true } }));
       return { rows, itemCount: rows.length, baseCount: all.length };
     }
 
@@ -537,11 +580,11 @@
       if (matchedBy) wanted.push({ ...it, matchedBy });
       else regular.push(it);
     }
-    const ctx = (it) => ({ feedId: feed.id, ref: feed, isNew: feed.fetchCount > 1 && it.seq === feed.fetchCount, showFeed: false });
+    const ctx = (it, canHide) => ({ feedId: feed.id, ref: feed, isNew: feed.fetchCount > 1 && it.seq === feed.fetchCount, showFeed: false, canHide });
     const rows = [];
     if (wanted.length) {
       rows.push({ header: 'Wanted', count: wanted.length });
-      for (const it of wanted) rows.push({ it, ctx: ctx(it) });
+      for (const it of wanted) rows.push({ it, ctx: ctx(it, true) });
       if (regular.length) rows.push({ header: 'Everything else', count: regular.length });
     }
     for (const it of regular) rows.push({ it, ctx: ctx(it) });

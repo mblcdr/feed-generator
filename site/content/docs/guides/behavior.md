@@ -42,6 +42,9 @@ toc: true
      from **all feeds** matching a global phrase *or* the item's own feed's phrases (each card says which phrase matched and
      which feed it came from). Global phrases also create a Wanted section inside each feed.
    * Matching runs on demand (nothing is stored per item), so editing phrases applies to all existing items immediately.
+    * **Hiding a single item**: wanted items (in the Wanted feed and in a feed's Wanted section) carry a ✕ button that hides just that
+      item, for good: it disappears from the feed, the Wanted feed and the counts, and stays hidden while the item exists (stored on the
+      item as `hidden: true`, like stars; never synced). Ignoring by phrase hides every matching item; ✕ hides only the one you clicked.
 9. **Stars**: every item card has a star button (stored as `starred: true` on the item, survives refreshes). A **Starred** toggle
    next to the filter box shows only starred items, in feeds and in the Wanted feed.
 10. **Ignored list** (per feed and global, edited via the **Ignored** chip like Wanted): a rule is a fuzzy phrase **or a regular expression written as
@@ -79,7 +82,7 @@ toc: true
     is laid out differently).
 17. **Settings & sync** (cog button next to *Add feed*, `#/settings`): the page lists the **other instances** to sync with. Enter `host:port` (scheme defaults to `http://`); more than one
     can be added, and adding B on A is enough (B learns A's data from the same request). The synced configuration is: the feeds (name, address, number of items, paging, **pattern**), each feed's
-    wanted / ignored lists and settings (max items, auto refresh), and the global wanted / ignored lists. **Items and stars are not synced**; a feed that arrives on an instance is created empty
+    wanted / ignored lists and settings (max items, auto refresh), and the global wanted / ignored lists. **Items, stars and hidden flags are not synced**; a feed that arrives on an instance is created empty
     and refreshed in the background. Each peer shows when it was last synced or why that failed. The other instance has to accept the `Host` it is called with (`ALLOWED_HOSTS`, see the Security notes in the README on GitHub;
     `localhost` works as is). Existing feeds that were created separately on two instances are different feeds and both end up on both (delete the duplicates once).
 18. **Minimum discount** (**Discount** chip, only shown for feeds where a discount is recognized or a filter is set): enter 1-100 to show only items discounted at least that much; **Remove filter** brings

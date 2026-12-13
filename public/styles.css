@@ -304,13 +304,16 @@ pre.code {
 }
 .badge-new { position: absolute; bottom: 12px; right: 12px; pointer-events: none; }
 
-.star-btn, .want-btn {
+.star-btn, .want-btn, .hide-btn {
   position: absolute; top: 6px; right: 6px;
   width: 36px; height: 36px; display: grid; place-items: center;
   border: 0; border-radius: 10px; background: transparent; color: var(--muted); cursor: pointer;
 }
 .want-btn { right: 44px; }
+.hide-btn { right: 82px; }
 .want-btn:hover { background: var(--surface-2); color: var(--accent); }
+.hide-btn:hover { background: var(--surface-2); color: var(--danger); }
+.item.has-hide .title { padding-right: 118px; }
 .star-btn svg, .want-btn svg { fill: none; }
 .star-btn:hover { background: var(--surface-2); color: var(--star); }
 .star-btn.on { color: var(--star); }

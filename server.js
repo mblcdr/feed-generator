@@ -193,6 +193,10 @@ async function handleApi(req, res, url) {
     const body = await readJson(req);
     return sendJson(res, 200, await service.setStar(m[1], body.itemId, body.starred));
   }
+  if ((m = /^\/api\/feeds\/([a-f0-9]+)\/hide$/.exec(pathname)) && method === 'POST') {
+    const body = await readJson(req);
+    return sendJson(res, 200, await service.setHidden(m[1], body.itemId, body.hidden));
+  }
   if ((m = /^\/api\/feeds\/([a-f0-9]+)\/pattern$/.exec(pathname)) && method === 'POST') {
     const feed = await service.updatePattern(m[1], await readJson(req));
     return sendJson(res, 200, { feed });
@@ -207,8 +211,8 @@ const server = http.createServer(async (req, res) => {
     if (url.pathname === '/img' && req.method === 'GET') return await serveImage(url, res);
     if (url.pathname.startsWith('/api/')) {
       await handleApi(req, res, url);
-      // A configuration edit is passed on to the other instances (see lib/sync.js); refreshes and stars are not configuration.
-      if (req.method !== 'GET' && !/\/(analyze|refresh|star|now|exchange)$|\/peers$/.test(url.pathname)) sync.schedulePush();
+      // A configuration edit is passed on to the other instances (see lib/sync.js); refreshes and per-item state (stars, hidden) are not configuration.
+      if (req.method !== 'GET' && !/\/(analyze|refresh|star|hide|now|exchange)$|\/peers$/.test(url.pathname)) sync.schedulePush();
       return;
     }
     if (req.method !== 'GET' && req.method !== 'HEAD') throw new service.HttpError(405, 'Method not allowed.');
